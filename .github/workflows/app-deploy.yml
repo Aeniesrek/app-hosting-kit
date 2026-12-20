@@ -1,0 +1,207 @@
+# 【再利用ワークフロー】デプロイ（約束事 9章）：
+#   ユニットテスト → 安全チェック → イメージ push・terraform apply → E2E テスト → 失敗時は直前のバージョンへロールバック
+#   デプロイ先のクラウドは app.yaml の cloud: で決まる。クラウドを移行しても、アプリ側の呼び出しファイルは変更不要。
+#
+#   アプリ側の呼び出し例（.github/workflows/deploy.yml）:
+#     on:
+#       push:
+#         branches: [main]
+#       workflow_dispatch:
+#     concurrency:
+#       group: prod-infra          # deploy と destroy の同時実行を防ぐ
+#       cancel-in-progress: false
+#     permissions:
+#       id-token: write            # OIDC 認証に必要
+#       contents: read
+#     jobs:
+#       deploy:
+#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-deploy.yml@v1
+#
+#   GitHub Environment「<cloud>-prod」の Variables を使う（docs/setup-aws.md）:
+#     aws-prod: AWS_ROLE_ARN / TF_STATE_BUCKET   ※ Environment は main ブランチに限定しておくこと
+name: app-deploy
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.12"
+    outputs:
+      app_url:
+        description: デプロイしたアプリの URL
+        value: ${{ jobs.aws-deploy.outputs.app_url }}
+
+env:
+  AWS_REGION: ap-northeast-1
+  TF_DIR: .kit/cloud/aws/app-runtime
+
+jobs:
+  # app.yaml からデプロイ先クラウドと app-hosting-kit のバージョンを取得する
+  config:
+    runs-on: ubuntu-latest
+    outputs:
+      cloud: ${{ steps.cloud.outputs.cloud }}
+      kit_ref: ${{ steps.kit.outputs.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read kit version
+        id: kit
+        run: echo "ref=$(awk '/^kit_version:/ {print $2}' app.yaml | tr -d "\"'")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ steps.kit.outputs.ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        with:
+          mode: validate
+      - name: Read target cloud
+        id: cloud
+        run: echo "cloud=$(awk '/^cloud:/ {print $2}' app.yaml | tr -d "\"'")" >> "$GITHUB_OUTPUT"
+
+  unit-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: pytest
+
+  # ------------------------------------------------------------------ AWS
+  aws-deploy:
+    needs: [config, unit-test]
+    if: needs.config.outputs.cloud == 'aws'
+    runs-on: ubuntu-latest
+    environment: aws-prod
+    outputs:
+      app_url: ${{ steps.out.outputs.app_url }}
+      previous_tag: ${{ steps.prev.outputs.previous_tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ needs.config.outputs.kit_ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        with:
+          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Login to ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
+
+      - name: Build & push image (skip if it already exists)
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag=${{ github.sha }} >/dev/null 2>&1; then
+            echo "イメージ ${{ github.sha }} は ECR に存在するため、ビルドを省略します"
+          else
+            docker build --build-arg APP_VERSION=${{ github.sha }} -t "$IMAGE" .
+            docker push "$IMAGE"
+          fi
+
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Terraform init
+        run: terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+
+      - name: Remember the current version
+        id: prev
+        run: |
+          prev=$(terraform -chdir=$TF_DIR output -raw image_tag 2>/dev/null || true)
+          if [ "$prev" = "${{ github.sha }}" ]; then prev=""; fi
+          echo "previous_tag=$prev" >> "$GITHUB_OUTPUT"
+          echo "デプロイ前のバージョン: ${prev:-（なし）}"
+
+      - name: Terraform apply
+        run: terraform -chdir=$TF_DIR apply -auto-approve -input=false -var "image_tag=${{ github.sha }}"
+
+      - name: Output URL
+        id: out
+        run: |
+          url=$(terraform -chdir=$TF_DIR output -raw app_url)
+          echo "app_url=$url" >> "$GITHUB_OUTPUT"
+          echo "### 🚀 デプロイ完了（AWS・app-hosting-kit ${{ needs.config.outputs.kit_ref }}）: $url" >> "$GITHUB_STEP_SUMMARY"
+
+  # E2E テスト（クラウド共通）
+  e2e-test:
+    needs: [aws-deploy]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Wait until the app responds
+        run: |
+          for i in $(seq 1 30); do
+            curl -fsS "${{ needs.aws-deploy.outputs.app_url }}/health" && exit 0
+            sleep 10
+          done
+          echo "アプリが応答しません" && exit 1
+      - name: E2E test
+        env:
+          BASE_URL: ${{ needs.aws-deploy.outputs.app_url }}
+        run: pytest tests/e2e -v
+
+  aws-rollback:
+    needs: [config, aws-deploy, e2e-test]
+    if: failure() && needs.aws-deploy.result == 'success' && needs.e2e-test.result == 'failure'
+    runs-on: ubuntu-latest
+    environment: aws-prod
+    env:
+      PREVIOUS_TAG: ${{ needs.aws-deploy.outputs.previous_tag }}
+    steps:
+      - name: No previous version
+        if: env.PREVIOUS_TAG == ''
+        run: |
+          echo "### ⚠️ E2E テストが失敗しましたが、ロールバック先のバージョンがありません（destroy 直後の初回デプロイ）" >> "$GITHUB_STEP_SUMMARY"
+          echo "夜間 destroy まで現在のバージョンが稼働し続けます。必要に応じて Destroy (prod) を手動実行してください。" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.PREVIOUS_TAG != ''
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.PREVIOUS_TAG != ''
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ needs.config.outputs.kit_ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        if: env.PREVIOUS_TAG != ''
+        with:
+          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        if: env.PREVIOUS_TAG != ''
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        if: env.PREVIOUS_TAG != ''
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - name: Roll back to the previous version
+        if: env.PREVIOUS_TAG != ''
+        run: |
+          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir=$TF_DIR apply -auto-approve -input=false -var "image_tag=$PREVIOUS_TAG"
+          echo "### ↩️ E2E テストが失敗したため、$PREVIOUS_TAG にロールバックしました" >> "$GITHUB_STEP_SUMMARY"

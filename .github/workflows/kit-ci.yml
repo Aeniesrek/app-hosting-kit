@@ -1,0 +1,57 @@
+# app-hosting-kit 自身の CI（アプリからは呼ばない）。Terraform 定義・app_config.py・ストレージアダプター・template を検証する。
+name: kit-ci
+
+on:
+  push:
+    branches: [develop, main, "feature/**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+      - name: Format check
+        run: terraform fmt -check -recursive cloud
+      - name: Validate & test（Terraform test：モックプロバイダーで validation を検証）
+        run: |
+          for dir in cloud/aws/account cloud/aws/app-base cloud/aws/app-runtime; do
+            echo "::group::$dir"
+            terraform -chdir=$dir init -backend=false -input=false
+            terraform -chdir=$dir validate
+            terraform -chdir=$dir test
+            echo "::endgroup::"
+          done
+
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint（kit・template）
+        run: |
+          ruff check .
+          ruff check template
+      - name: Unit test（app_config.py・ストレージアダプター）
+        run: pytest
+      - name: Template test（アダプターは本リポジトリのものを使用）
+        working-directory: template
+        run: pytest
+      - name: new-app.sh でアプリを生成できること
+        run: |
+          bash scripts/new-app.sh ci-sample /tmp/app-ci-sample
+          python scripts/app_config.py validate /tmp/app-ci-sample/app.yaml --repo example/app-ci-sample
+          if bash scripts/new-app.sh breakout /tmp/should-not-exist; then echo "使用済みの名前で作れてしまった"; exit 1; fi

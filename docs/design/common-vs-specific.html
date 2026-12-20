@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>アプリとクラウドを差し替えられる仕組み — 何が共通で、何が個別か</title>
+<style>
+  @page { size: A4 landscape; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Yu Gothic UI", "Meiryo", sans-serif; color: #1f2937; }
+  .page { width: 297mm; height: 210mm; padding: 11mm 13mm 9mm; page-break-after: always; position: relative; overflow: hidden; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 21pt; margin: 0 0 1mm; }
+  h2 { font-size: 17pt; margin: 0 0 1mm; }
+  .lead { font-size: 11pt; color: #4b5563; margin: 0 0 4mm; }
+  .no { display: inline-block; background: #1f2937; color: #fff; border-radius: 50%; width: 9mm; height: 9mm;
+        text-align: center; line-height: 9mm; font-size: 13pt; margin-right: 2mm; vertical-align: 1px; }
+  .foot { position: absolute; bottom: 5mm; right: 13mm; font-size: 8pt; color: #9ca3af; }
+  .points { display: flex; gap: 4mm; margin-top: 3mm; }
+  .point { flex: 1; border-radius: 3mm; padding: 3mm 4mm; font-size: 10.5pt; line-height: 1.55; background: #f3f4f6; }
+  .point b { color: #111827; }
+  table { border-collapse: collapse; width: 100%; font-size: 10pt; }
+  th, td { border: 1px solid #d1d5db; padding: 1.6mm 2.5mm; text-align: left; vertical-align: middle; }
+  th { background: #f3f4f6; font-weight: bold; }
+  .tag { display: inline-block; border-radius: 2mm; padding: .3mm 2mm; font-weight: bold; color: #fff; font-size: 9.5pt; white-space: nowrap; }
+  .b1 { background: #475569; } .b2 { background: #2563eb; } .b3 { background: #ea580c; } .b4 { background: #db2777; }
+  .ok { color: #15803d; font-weight: bold; } .mid { color: #b45309; font-weight: bold; } .ng { color: #b91c1c; font-weight: bold; }
+  .small { font-size: 9pt; color: #6b7280; }
+  .note { font-size: 10pt; background: #fef3c7; border-radius: 3mm; padding: 2.5mm 4mm; margin-top: 3mm; line-height: 1.55; }
+  svg text { font-family: "Yu Gothic UI", "Meiryo", sans-serif; }
+</style>
+</head>
+<body>
+
+<!-- ============================== 1. 全体像 ============================== -->
+<section class="page">
+  <h1>アプリとクラウドを「差し替えられる」仕組み</h1>
+  <p class="lead">何が共通で、何が個別なのか。チェーン店の「本部」と「お店」と「出店先のモール」にたとえて整理します。（2026-12-20 方針決定・まだ作っていません）</p>
+
+  <svg width="1040" height="420" viewBox="0 0 1040 420">
+    <defs>
+      <marker id="ar" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
+    </defs>
+    <!-- お店 -->
+    <text x="110" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#ea580c">お店（アプリ）</text>
+    <g font-size="13">
+      <rect x="10" y="40" width="200" height="88" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="110" y="68" text-anchor="middle" font-weight="bold" font-size="15">🎮 ブロック崩し店</text>
+      <text x="110" y="90" text-anchor="middle" fill="#6b7280">app-breakout</text>
+      <text x="110" y="113" text-anchor="middle">料理＋出店申込書だけ</text>
+
+      <rect x="10" y="150" width="200" height="88" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="110" y="178" text-anchor="middle" font-weight="bold" font-size="15">🧮 電卓店</text>
+      <text x="110" y="200" text-anchor="middle" fill="#6b7280">app-calculator</text>
+      <text x="110" y="223" text-anchor="middle">料理＋出店申込書だけ</text>
+
+      <rect x="10" y="260" width="200" height="70" rx="10" fill="#fff" stroke="#ea580c" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="110" y="290" text-anchor="middle" font-weight="bold" font-size="15">＋ 次のお店…</text>
+      <text x="110" y="313" text-anchor="middle" fill="#6b7280">いくらでも増やせる</text>
+    </g>
+
+    <!-- 矢印 店→本部 -->
+    <line x1="215" y1="84" x2="372" y2="170" stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"/>
+    <line x1="215" y1="194" x2="372" y2="194" stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"/>
+    <line x1="215" y1="295" x2="372" y2="220" stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="292" y="250" text-anchor="middle" font-size="12" fill="#374151">マニュアルと</text>
+    <text x="292" y="266" text-anchor="middle" font-size="12" fill="#374151">設備を借りる</text>
+
+    <!-- 本部 -->
+    <text x="520" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#4338ca">本部（クラウド接続＋開店キット）</text>
+    <rect x="378" y="40" width="284" height="300" rx="12" fill="#eef2ff" stroke="#4338ca" stroke-width="2.5"/>
+    <text x="520" y="68" text-anchor="middle" font-weight="bold" font-size="16">🏢 app-hosting-kit</text>
+    <g font-size="13">
+      <rect x="396" y="84" width="248" height="62" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="408" y="106" font-weight="bold">📘 全店共通のルールと手順</text>
+      <text x="408" y="128" fill="#4b5563">約束事・開店手順・新しいお店のひな形</text>
+      <rect x="396" y="156" width="248" height="62" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="408" y="178" font-weight="bold">🏗️ モールごとの建て方</text>
+      <text x="408" y="200" fill="#4b5563">AWS用・Azure用・GCP用</text>
+      <rect x="396" y="228" width="248" height="62" rx="8" fill="#fff" stroke="#94a3b8"/>
+      <text x="408" y="250" font-weight="bold">🔌 冷蔵庫のアダプター</text>
+      <text x="408" y="272" fill="#4b5563">どのメーカーでも同じ使い方に</text>
+      <text x="520" y="320" text-anchor="middle" fill="#4338ca" font-weight="bold">改良したら「第2版」を出す → 各店は版を上げるだけ</text>
+    </g>
+
+    <!-- 矢印 本部→モール -->
+    <line x1="667" y1="170" x2="822" y2="84" stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"/>
+    <line x1="667" y1="194" x2="822" y2="194" stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"/>
+    <line x1="667" y1="220" x2="822" y2="300" stroke="#6b7280" stroke-width="2" marker-end="url(#ar)"/>
+    <text x="745" y="250" text-anchor="middle" font-size="12" fill="#374151">どのモールにも</text>
+    <text x="745" y="266" text-anchor="middle" font-size="12" fill="#374151">同じ手順で出店</text>
+
+    <!-- モール -->
+    <text x="930" y="22" text-anchor="middle" font-size="15" font-weight="bold" fill="#111827">出店先のモール（クラウド）</text>
+    <g font-size="13">
+      <rect x="828" y="40" width="205" height="88" rx="10" fill="#fff8eb" stroke="#f59e0b" stroke-width="2"/>
+      <text x="930" y="70" text-anchor="middle" font-weight="bold" font-size="16">AWSモール</text>
+      <text x="930" y="94" text-anchor="middle" fill="#6b7280">いま出店中</text>
+      <text x="930" y="114" text-anchor="middle" fill="#6b7280">（ブロック崩し・電卓）</text>
+
+      <rect x="828" y="150" width="205" height="88" rx="10" fill="#eff6ff" stroke="#0078d4" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="930" y="180" text-anchor="middle" font-weight="bold" font-size="16">Azureモール</text>
+      <text x="930" y="204" text-anchor="middle" fill="#6b7280">引っ越し先の候補</text>
+      <text x="930" y="224" text-anchor="middle" fill="#6b7280">（目標②）</text>
+
+      <rect x="828" y="260" width="205" height="70" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="2" stroke-dasharray="6 4"/>
+      <text x="930" y="290" text-anchor="middle" font-weight="bold" font-size="16">GCPモール</text>
+      <text x="930" y="313" text-anchor="middle" fill="#6b7280">その次</text>
+    </g>
+
+    <!-- たとえ対応表 -->
+    <g font-size="12" fill="#374151">
+      <rect x="10" y="352" width="1023" height="62" rx="8" fill="#f9fafb" stroke="#e5e7eb"/>
+      <text x="24" y="376" font-weight="bold" fill="#111827">たとえの読みかえ：</text>
+      <text x="140" y="376">本部 ＝ 共通のリポジトリ（1つ）</text>
+      <text x="390" y="376">お店 ＝ アプリごとのリポジトリ</text>
+      <text x="630" y="376">料理 ＝ アプリ本体（画面・ゲーム・API）</text>
+      <text x="140" y="400">モール ＝ クラウド（AWS・Azure・GCP）</text>
+      <text x="390" y="400">建物 ＝ サーバー一式</text>
+      <text x="630" y="400">冷蔵庫 ＝ データベース</text>
+      <text x="840" y="400">出店申込書 ＝ 設定ファイル</text>
+    </g>
+  </svg>
+
+  <div class="points">
+    <div class="point">🍽️ お店が自分で用意するのは<br><b>「料理」と「出店申込書1枚」だけ</b></div>
+    <div class="point">🏢 建物の建て方・開店の手順・冷蔵庫のつなぎ方は<br><b>本部がモールごとに用意</b></div>
+    <div class="point">🔁 だから「メニューを変える」も「モールを変える」も<br><b>お店側はほとんど何もしなくていい</b><br><span class="small">※1つのお店が出店するモールは1つだけ</span></div>
+  </div>
+  <div class="foot">1 / 5</div>
+</section>
+
+<!-- ============================== 2. 4つの箱 ============================== -->
+<section class="page">
+  <h2><span class="no">1</span>部品を「4つの箱」に分ける</h2>
+  <p class="lead">「お店（アプリ）が変わったら変わるか？」「モール（クラウド）が変わったら変わるか？」の2つの質問で、すべての部品を仕分けます。</p>
+
+  <svg width="1040" height="470" viewBox="0 0 1040 470">
+    <!-- 軸ラベル -->
+    <text x="610" y="20" text-anchor="middle" font-size="15" font-weight="bold">モール（クラウド）が変わったら…</text>
+    <text x="395" y="46" text-anchor="middle" font-size="14" fill="#374151">変わらない</text>
+    <text x="830" y="46" text-anchor="middle" font-size="14" fill="#374151">変わる</text>
+    <text x="40" y="250" text-anchor="middle" font-size="15" font-weight="bold" transform="rotate(-90 40 250)">お店（アプリ）が変わったら…</text>
+    <text x="100" y="150" text-anchor="middle" font-size="14" fill="#374151">変わらない</text>
+    <text x="100" y="365" text-anchor="middle" font-size="14" fill="#374151">変わる</text>
+
+    <!-- ① -->
+    <rect x="170" y="58" width="430" height="196" rx="12" fill="#f1f5f9" stroke="#475569" stroke-width="2.5"/>
+    <text x="188" y="88" font-size="17" font-weight="bold" fill="#475569">① 本部のルールと手順</text>
+    <g font-size="13.5" fill="#1f2937">
+      <text x="188" y="116">・入口に「営業中です」の札を出す（/health）</text>
+      <text x="188" y="140">・入口の番号はモールから教えてもらう（PORT）</text>
+      <text x="188" y="164">・開店の手順：味見 → 建てる → お客さん役が確認</text>
+      <text x="200" y="186">→ ダメなら1つ前の版に戻す</text>
+      <text x="188" y="210">・事故防止チェック（名前の取り違えを止める）</text>
+    </g>
+    <text x="188" y="240" font-size="13" font-weight="bold" fill="#475569">置き場所：本部に1つだけ</text>
+
+    <!-- ② -->
+    <rect x="615" y="58" width="420" height="196" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5"/>
+    <text x="633" y="88" font-size="17" font-weight="bold" fill="#2563eb">② モールごとの建て方</text>
+    <g font-size="13.5" fill="#1f2937">
+      <text x="633" y="116">・建物（サーバー）の建て方</text>
+      <text x="633" y="140">・冷蔵庫（データベース）のメーカー</text>
+      <text x="633" y="164">・モールへの入館証のもらい方</text>
+      <text x="633" y="188">・お金を使いすぎない工夫のやり方</text>
+      <text x="633" y="212">・料理の保管庫（イメージ置き場）</text>
+    </g>
+    <text x="633" y="240" font-size="13" font-weight="bold" fill="#2563eb">置き場所：本部に「モールの数」だけ</text>
+
+    <!-- ③ -->
+    <rect x="170" y="268" width="430" height="196" rx="12" fill="#fff7ed" stroke="#ea580c" stroke-width="2.5"/>
+    <text x="188" y="298" font-size="17" font-weight="bold" fill="#ea580c">③ 料理そのもの</text>
+    <g font-size="13.5" fill="#1f2937">
+      <text x="188" y="326">・ゲームの画面と動き、電卓の計算</text>
+      <text x="188" y="350">・ランキングや履歴など「何を記録するか」</text>
+      <text x="188" y="374">・味見テスト（そのアプリ用のテスト）</text>
+      <text x="188" y="398">・レシピ（Dockerfile。使う言語で変わる）</text>
+    </g>
+    <text x="188" y="450" font-size="13" font-weight="bold" fill="#ea580c">置き場所：各お店（アプリのリポジトリ）</text>
+
+    <!-- ④ -->
+    <rect x="615" y="268" width="420" height="196" rx="12" fill="#fdf2f8" stroke="#db2777" stroke-width="3.5"/>
+    <text x="633" y="298" font-size="17" font-weight="bold" fill="#db2777">④ 出店申込書（設定）1枚だけ</text>
+    <g font-size="13.5" fill="#1f2937">
+      <text x="633" y="326">・お店の名前（例：breakout）</text>
+      <text x="633" y="350">・どのモールに出すか（aws / azure / gcp のどれか1つ）</text>
+      <text x="633" y="374">・お店の広さ（コンテナの大きさ・台数）</text>
+      <text x="633" y="398">・冷蔵庫を使うか・何日で捨てるか</text>
+    </g>
+    <text x="633" y="428" font-size="13" font-weight="bold" fill="#db2777">置き場所：各お店に1枚</text>
+    <text x="633" y="450" font-size="13" font-weight="bold" fill="#db2777">★ ここを「書類だけ」に抑えるのが目標</text>
+  </svg>
+
+  <div class="note">
+    <b>なぜ④を書類だけにしたいのか：</b>④にプログラムが入ると、「お店の数 × モールの数」だけ作業が増えます。
+    たとえば 5店 × 3モール ＝ 15か所の手直しになります。書類だけなら、本部の②を1回作れば、どのお店も申込書を書き換えるだけでモールを引っ越せます。<br>※入館証の番号などモールごとの値は、申込書ではなく GitHub の「モール別の部屋」（Environments：<code>aws-prod</code>／<code>azure-prod</code>）に置きます。
+  </div>
+  <div class="foot">2 / 5</div>
+</section>
+
+<!-- ============================== 3. 仕分け表 ============================== -->
+<section class="page">
+  <h2><span class="no">2</span>今ある部品を仕分けると</h2>
+  <p class="lead">「今の状態」は、いまのブロック崩し（aws-app-template → 今後 app-breakout）がどこまでできているかです。　<span class="ok">✅ できている</span>　<span class="mid">△ 一部だけ</span>　<span class="ng">❌ これから</span></p>
+
+  <table>
+    <tr><th style="width:24%">部品（たとえ）</th><th style="width:27%">実際には</th><th style="width:9%">箱</th><th style="width:40%">今の状態</th></tr>
+    <tr><td>料理（ゲーム・計算）</td><td>画面・ゲームの動き・API</td><td><span class="tag b3">③</span></td><td><span class="ok">✅</span> アプリのフォルダに分かれている</td></tr>
+    <tr><td>何を記録するか</td><td>ハイスコアをどう並べて保存するか</td><td><span class="tag b3">③</span></td><td><span class="ok">✅</span></td></tr>
+    <tr><td>味見テスト</td><td>単体テスト・ブラウザテスト</td><td><span class="tag b3">③</span></td><td><span class="ok">✅</span> もともとクラウドに依存していない</td></tr>
+    <tr><td>「営業中」の札・入口の番号</td><td>/health・待ち受けポート</td><td><span class="tag b1">①</span></td><td><span class="mid">△</span> 入口の番号が8000で固定。GCPはモール側が番号を指定してくるので「モールから教えてもらう」形に変える</td></tr>
+    <tr><td>開店の手順</td><td>テスト→デプロイ→確認→戻す（CI/CD）</td><td><span class="tag b1">①</span></td><td><span class="ng">❌</span> いまは各お店に手順書のコピーがある → 本部の1冊を見に行く形に</td></tr>
+    <tr><td>事故防止チェック</td><td>名前・台帳の取り違えを止める</td><td><span class="tag b1">①</span></td><td><span class="mid">△</span> AWSの台帳の名前を前提にしている</td></tr>
+    <tr><td><b>冷蔵庫のつなぎ方</b></td><td>データベースへの読み書き</td><td><span class="tag b2">②</span></td><td><span class="ng">❌</span> <b>いまは料理の中にAWSの冷蔵庫（DynamoDB）の使い方が直接書いてある</b> → 本部のアダプターへ</td></tr>
+    <tr><td>建物の建て方</td><td>サーバー・受付・ネットワーク（Terraform）</td><td><span class="tag b2">②</span></td><td><span class="mid">△</span> AWS用はほぼできている。Azure・GCP用はまだない</td></tr>
+    <tr><td>入館証のもらい方</td><td>GitHubからクラウドへのログイン</td><td><span class="tag b2">②</span></td><td><span class="mid">△</span> AWSのやり方が手順書に直接書いてある</td></tr>
+    <tr><td><b>モールとの契約</b></td><td>GitHub連携の登録・予算アラート</td><td><span class="tag b2">②</span></td><td><span class="ng">❌</span> <b>いまは電卓店が持っている</b> → 本部の持ち物に（次のページ）</td></tr>
+    <tr><td>出店申込書</td><td>名前・クラウド・サイズなどの設定</td><td><span class="tag b4">④</span></td><td><span class="mid">△</span> 設定ファイルとGitHubの変数に分かれている → アプリの都合は申込書1枚に、モールごとの値はGitHubの部屋に</td></tr>
+  </table>
+
+  <div class="note">
+    <b>いちばん大事な発見：</b>料理（アプリ）がモール（クラウド）に触れているのは<b>「冷蔵庫を使うところ」だけ</b>でした。
+    ここを本部のアダプターに任せれば、料理は完全にどのモールでも作れるようになります。
+  </div>
+  <div class="foot">3 / 5</div>
+</section>
+
+<!-- ============================== 4. 3つのポイント ============================== -->
+<section class="page">
+  <h2><span class="no">3</span>設計で大事な3つのポイント</h2>
+  <p class="lead">モールによって「同じことをするのに、やり方が違う」ところを、本部がどう吸収するか。</p>
+
+  <svg width="1040" height="250" viewBox="0 0 1040 250">
+    <defs>
+      <marker id="ar2" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker>
+    </defs>
+    <!-- ポイント1 冷蔵庫アダプター -->
+    <rect x="0" y="0" width="1035" height="245" rx="12" fill="#f9fafb" stroke="#e5e7eb"/>
+    <text x="18" y="30" font-size="16" font-weight="bold">ポイント1：冷蔵庫のアダプター　— 料理人が決め、本部がつなぐ</text>
+    <rect x="30" y="60" width="190" height="150" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+    <text x="125" y="92" text-anchor="middle" font-size="15" font-weight="bold">👩‍🍳 料理人</text>
+    <text x="125" y="114" text-anchor="middle" font-size="12" fill="#6b7280">（アプリ）</text>
+    <text x="125" y="138" text-anchor="middle" font-size="12.5" font-weight="bold" fill="#be185d">申込書でモールを決める</text>
+    <text x="125" y="158" text-anchor="middle" font-size="12.5">頼むのは3つだけ</text>
+    <text x="125" y="178" text-anchor="middle" font-size="12.5">「しまう」「順番に出す」</text>
+    <text x="125" y="198" text-anchor="middle" font-size="12.5">「○日たったら捨てる」</text>
+    <line x1="225" y1="135" x2="330" y2="135" stroke="#6b7280" stroke-width="2.5" marker-end="url(#ar2)"/>
+    <rect x="335" y="80" width="200" height="110" rx="10" fill="#eef2ff" stroke="#4338ca" stroke-width="2.5"/>
+    <text x="435" y="118" text-anchor="middle" font-size="15" font-weight="bold">🔌 アダプター</text>
+    <text x="435" y="142" text-anchor="middle" font-size="12" fill="#4b5563">本部が用意（判断はしない）</text>
+    <text x="435" y="164" text-anchor="middle" font-size="12" fill="#4b5563">申込書のモールに合わせて</text>
+    <text x="435" y="181" text-anchor="middle" font-size="12" fill="#4b5563">その通りにつなぐ</text>
+    <line x1="540" y1="120" x2="640" y2="72" stroke="#6b7280" stroke-width="2" marker-end="url(#ar2)"/>
+    <line x1="540" y1="135" x2="640" y2="135" stroke="#6b7280" stroke-width="2" marker-end="url(#ar2)"/>
+    <line x1="540" y1="150" x2="640" y2="198" stroke="#6b7280" stroke-width="2" marker-end="url(#ar2)"/>
+    <g font-size="13">
+      <rect x="645" y="50" width="200" height="44" rx="8" fill="#fff8eb" stroke="#f59e0b" stroke-width="1.5"/>
+      <text x="745" y="77" text-anchor="middle"><tspan font-weight="bold">AWS</tspan> の冷蔵庫 DynamoDB</text>
+      <rect x="645" y="113" width="200" height="44" rx="8" fill="#eff6ff" stroke="#0078d4" stroke-width="1.5"/>
+      <text x="745" y="140" text-anchor="middle"><tspan font-weight="bold">Azure</tspan> の冷蔵庫 Cosmos DB</text>
+      <rect x="645" y="176" width="200" height="44" rx="8" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.5"/>
+      <text x="745" y="203" text-anchor="middle"><tspan font-weight="bold">GCP</tspan> の冷蔵庫 Firestore</text>
+      <text x="865" y="92" font-size="12" fill="#374151">3つとも</text>
+      <text x="865" y="112" font-size="12" fill="#374151">「使った分だけ」の料金</text>
+      <text x="865" y="140" font-size="12" fill="#374151">→ 安く回す方針も</text>
+      <text x="865" y="160" font-size="12" fill="#374151">　そのまま守れる</text>
+      <text x="865" y="192" font-size="12" fill="#be185d">※1つのお店が使うのは</text>
+      <text x="865" y="212" font-size="12" fill="#be185d">　申込書のモールの1つだけ</text>
+    </g>
+  </svg>
+
+  <div class="points" style="margin-top:4mm">
+    <div class="point" style="background:#eff6ff">
+      <b style="font-size:12pt">ポイント2：使いすぎ防止は「方針」だけ共通</b><br>
+      共通なのは「<b>使わない時はお金がかからない</b>」という方針。やり方はモールで違います。<br>
+      🟧 <b>AWSモール</b>：家賃が<b>時間制</b>（お客さんがいなくてもかかる）<br>　→ 毎晩0時に<b>お店をたたむ</b>（いまの夜間削除）<br>
+      🟦 <b>Azure・GCPモール</b>：お客さんがいない間は<b>自動で照明が消えて</b>家賃がほぼゼロ<br>　→ たたまなくてよい可能性が高い
+    </div>
+    <div class="point" style="background:#fdf2f8">
+      <b style="font-size:12pt">ポイント3：入館証の窓口は本部が持つ</b><br>
+      GitHubからモールに入るための「入館証の窓口」は、<b>1つのモールに1つだけ</b>しか作れません。<br>
+      ❌ <b>いま</b>：電卓店が窓口を持っている<br>　→ 電卓店を閉めると、<b>全部のお店が入館できなくなる</b><br>
+      ✅ <b>これから</b>：本部が「モールとの契約」として持つ<br>　→ どのお店を閉めても、ほかのお店は困らない
+    </div>
+  </div>
+  <div class="foot">4 / 5</div>
+</section>
+
+<!-- ============================== 5. 3つの層と進め方 ============================== -->
+<section class="page">
+  <h2><span class="no">4</span>お店の中身は「3つの層」、進め方は「AWSで固めてから広げる」</h2>
+  <p class="lead">消してよいものと、残すものを分けておくのが、安く回すコツです（いまの電卓・ブロック崩しと同じ考え方）。</p>
+
+  <svg width="1040" height="250" viewBox="0 0 1040 250">
+    <g font-size="13">
+      <!-- 層1 -->
+      <rect x="0" y="0" width="1035" height="66" rx="10" fill="#f1f5f9" stroke="#475569" stroke-width="2"/>
+      <text x="16" y="28" font-size="15" font-weight="bold" fill="#475569">モールとの契約</text>
+      <text x="16" y="50" fill="#6b7280">モールに1回だけ・本部が持つ</text>
+      <text x="300" y="28">入館証の窓口（GitHub連携の登録）・予算アラート</text>
+      <text x="300" y="50" fill="#6b7280">AWS：OIDCプロバイダー ／ Azure：Entra IDの登録 ／ GCP：Workload Identity</text>
+      <!-- 層2 -->
+      <rect x="0" y="78" width="1035" height="66" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+      <text x="16" y="106" font-size="15" font-weight="bold" fill="#2563eb">お店の倉庫・事務所</text>
+      <text x="16" y="128" fill="#6b7280">お店ごと・ずっと残す</text>
+      <text x="300" y="106">冷蔵庫（データ）・料理の保管庫（イメージ）・帳簿（台帳）・日誌（ログ）・社員証（権限）</text>
+      <text x="300" y="128" fill="#6b7280">ほぼ無料。毎晩たたんでも、ハイスコアや過去の料理はここに残る</text>
+      <!-- 層3 -->
+      <rect x="0" y="156" width="1035" height="88" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="2"/>
+      <text x="16" y="184" font-size="15" font-weight="bold" fill="#ea580c">売り場</text>
+      <text x="16" y="206" fill="#6b7280">お店ごと・使わない時は消す</text>
+      <text x="300" y="184">お客さんが来る場所。ここだけ<tspan font-weight="bold">モールによって形がかなり違う</tspan></text>
+      <text x="300" y="208">🟧 AWS：自前の建物＋受付＋厨房（VPC・ALB・ECS）　← 時間制なので毎晩たたむ</text>
+      <text x="300" y="230">🟦 Azure：間借りの売り場（Container Apps）　🟩 GCP：間借りの売り場（Cloud Run）　← 自動で消灯</text>
+    </g>
+  </svg>
+
+  <table style="margin-top:3mm">
+    <tr><th style="width:6%">順番</th><th style="width:44%">やること</th><th style="width:38%">たとえると</th><th style="width:12%">時期</th></tr>
+    <tr><td>1</td><td>約束事 v1 を1枚の文書にまとめる（申込書 app.yaml の形を含む）</td><td>本部のマニュアル第1版を書く</td><td><b>下書き済み</b></td></tr>
+    <tr><td>2</td><td>本部 app-hosting-kit を新しく作り、共通部分と「モールとの契約」を移す（AWSだけ）。v1 の版を付ける</td><td>本部の設備をAWS用だけで整える</td><td><b>今回</b></td></tr>
+    <tr><td>3</td><td>aws-app-template を app-breakout に改名し、本部 v1 を参照する形に減らす</td><td>ブロック崩し店を本部から独立させる</td><td><b>今回</b></td></tr>
+    <tr><td>4</td><td>電卓を app-calculator として同じ形に作り直す。旧 aws-calculator はアーカイブ</td><td>電卓店も同じフランチャイズ方式に</td><td><b>今回</b></td></tr>
+    <tr><td>5</td><td>Azure用の建て方と冷蔵庫アダプターを足し、ブロック崩しの申込書を cloud: azure にして引っ越す</td><td>申込書の「モール」欄を書き換えるだけで引っ越せたら成功</td><td>あとで（目標②）</td></tr>
+    <tr><td>6</td><td>GCP用も同じように足す</td><td>3つ目のモールへ</td><td>あとで</td></tr>
+  </table>
+
+  <div class="note" style="margin-top:3mm">
+    <b>割り切ること：</b>
+    ① 冷蔵庫は「しまう・順番に出す・○日で捨てる」の簡単な使い方だけ（複雑な検索が必要なアプリは対象外）
+    ② 1つのお店は1つのモールだけに出店（同時に複数のモールには出さない）。引っ越すときのデータ（ランキングなど）は「書き出し→読み込み」で運べる（任意機能）
+    ③ アダプターは Python 用（ほかの言語のアプリは、約束事を守れば動くが冷蔵庫のつなぎ方は自分で書く）
+    ④ Azure・GCPの料金や細かい仕様は、手順5の前に最新情報で確認する
+  </div>
+  <div class="foot">5 / 5</div>
+</section>
+
+</body>
+</html>

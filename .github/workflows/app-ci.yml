@@ -1,0 +1,56 @@
+# 【再利用ワークフロー】アプリの CI：lint・ユニットテスト・app.yaml の検証・Docker ビルド。
+#   アプリ側の呼び出し例（.github/workflows/ci.yml）:
+#     jobs:
+#       ci:
+#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-ci.yml@v1
+#   クラウドには接続しない（OIDC を使わない）。
+name: app-ci
+
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        type: string
+        default: "3.12"
+
+permissions:
+  contents: read
+
+jobs:
+  unit-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - name: Lint (ruff)
+        run: ruff check .
+      - name: Unit test (pytest)
+        run: pytest
+
+  app-config:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Read kit version
+        id: kit
+        run: echo "ref=$(awk '/^kit_version:/ {print $2}' app.yaml | tr -d "\"'")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ steps.kit.outputs.ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        with:
+          mode: validate
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build image (no push)
+        run: docker build -t app:ci .

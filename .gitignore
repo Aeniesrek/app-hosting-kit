@@ -1,0 +1,25 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+*.auto.tfvars
+override.tf
+*_override.tf
+terraform.tfvars
+.terraform.lock.hcl.bak
+
+# AWS公式アイコン素材（再配布しない。構成図生成時に自動DL）
+docs/vendor/
+
+# app-base の入力変数（アプリごと）と、初回 apply 用のローカル backend 切り替え
+*.tfvars.json
+backend_override.tf
+.venv/
+*.egg-info/

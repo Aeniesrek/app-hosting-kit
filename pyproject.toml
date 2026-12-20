@@ -1,0 +1,16 @@
+# app-hosting-kit 自身（scripts・adapters）のテストと lint の設定。template/ は独自の pyproject.toml を使う。
+[tool.pytest.ini_options]
+testpaths = ["adapters/python/tests", "scripts/tests"]
+addopts = "-ra"
+filterwarnings = ["ignore::DeprecationWarning:botocore.*"]
+
+[tool.ruff]
+line-length = 130
+target-version = "py312"
+extend-exclude = ["template"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["hosting_kit", "app_config"]

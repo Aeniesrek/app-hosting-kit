@@ -1,0 +1,10 @@
+# app-hosting-kit 自身のテスト・lint 用（scripts・adapters・template のテスト）。
+pyyaml==6.0.2
+pytest==8.3.5
+httpx==0.28.1
+moto[dynamodb]==5.1.4
+ruff==0.11.8
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+boto3==1.38.8
+-e adapters/python

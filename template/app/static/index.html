@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ひとこと掲示板</title>
+<style>
+  body { font-family: system-ui, "Yu Gothic UI", sans-serif; max-width: 640px; margin: 2rem auto; padding: 0 1rem; color: #1f2937; }
+  form { display: flex; gap: .5rem; }
+  input { flex: 1; padding: .5rem; font-size: 1rem; }
+  button { padding: .5rem 1rem; font-size: 1rem; }
+  li { padding: .4rem 0; border-bottom: 1px solid #e5e7eb; }
+  small { color: #6b7280; }
+</style>
+</head>
+<body>
+<h1>ひとこと掲示板</h1>
+<p><small>app-hosting-kit のテンプレートから生成したサンプルアプリです。自分のアプリケーションに置き換えて使います。</small></p>
+<form id="f">
+  <input id="t" maxlength="140" placeholder="ひとこと（140字まで）" required>
+  <button>書く</button>
+</form>
+<ul id="list"></ul>
+<script>
+  const list = document.getElementById("list");
+  async function load() {
+    const res = await fetch("/api/notes");
+    const notes = await res.json();
+    list.replaceChildren(...notes.map(n => {
+      const li = document.createElement("li");
+      li.textContent = n.text + " ";
+      const s = document.createElement("small");
+      s.textContent = n.created_at;
+      li.append(s);
+      return li;
+    }));
+  }
+  document.getElementById("f").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const t = document.getElementById("t");
+    await fetch("/api/notes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: t.value }) });
+    t.value = "";
+    load();
+  });
+  load();
+</script>
+</body>
+</html>

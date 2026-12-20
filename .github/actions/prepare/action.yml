@@ -1,0 +1,31 @@
+# 再利用ワークフローの共通前処理：app.yaml の検証と、Terraform 用環境変数（TF_VAR_*）への展開。
+#   前提：アプリのリポジトリを checkout 済み、app-hosting-kit を .kit に checkout 済み
+#         （uses: ./.kit/.github/actions/prepare で呼び出す）
+name: prepare
+description: app.yaml を検証し、TF_VAR_* などを $GITHUB_ENV に設定する
+inputs:
+  mode:
+    description: "validate（スキーマ検証のみ）/ github-env（安全チェックを含めて環境変数に展開）"
+    default: github-env
+  state-bucket:
+    description: tfstate の S3 バケット名（GitHub Environment の Variables の TF_STATE_BUCKET）
+    default: ""
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: "3.12"
+    - name: Install PyYAML
+      shell: bash
+      run: pip install --quiet pyyaml==6.0.2
+    - name: Validate app.yaml & safety check
+      shell: bash
+      env:
+        TF_STATE_BUCKET: ${{ inputs.state-bucket }}
+      run: |
+        if [ "${{ inputs.mode }}" = "validate" ]; then
+          python .kit/scripts/app_config.py validate app.yaml
+        else
+          python .kit/scripts/app_config.py github-env app.yaml --output "$GITHUB_ENV"
+        fi

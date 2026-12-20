@@ -1,0 +1,18 @@
+# ストレージアダプター（約束事 6章）。アプリは requirements.txt で app-hosting-kit のバージョンを指定してインストールする:
+#   hosting-kit-storage @ https://github.com/Aeniesrek/app-hosting-kit/archive/refs/tags/v1.zip#subdirectory=adapters/python
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "hosting-kit-storage"
+version = "1.0.0"
+description = "app-hosting-kit のストレージアダプター（put / query / get）"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+aws = ["boto3>=1.34"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
