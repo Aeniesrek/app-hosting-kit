@@ -6,3 +6,4 @@
 aws-calc    Aeniesrek/aws-calculator   # 旧電卓（移行後にアーカイブ。名前は再利用しない）
 breakout    Aeniesrek/app-breakout     # ブロック崩し（旧 aws-app-template を改名予定）
 calculator  Aeniesrek/app-calculator   # 新しい電卓（作成予定）
+game-2048   Aeniesrek/app-game-2048    # 2048 パズル（ハイスコア保存）
