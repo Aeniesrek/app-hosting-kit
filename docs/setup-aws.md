@@ -32,6 +32,11 @@ gh repo create <owner>/app-hello --public --source . --push   # develop を push
 python ../app-hosting-kit/scripts/app_config.py base-tfvars app.yaml \
   --repo <owner>/app-hello --alert-email <通知先> > ../app-hosting-kit/cloud/aws/app-base/hello.tfvars.json
 
+# GitHub が immutable subject 形式（owner@ID/repo@ID）の sub を発行する場合は、その識別子を tfvars に追加する。
+# 追加しないと IAM ロールの信頼条件に一致せず、デプロイが AssumeRoleWithWebIdentity で失敗する。
+gh api repos/<owner>/app-hello/actions/oidc/customization/sub --jq .sub_claim_prefix   # 例: repo:owner@123/app-hello@456
+#   → use_immutable_subject が true なら、"repo:" を除いた値を hello.tfvars.json の "github_repo_immutable" に設定する
+
 cd ../app-hosting-kit/cloud/aws/app-base
 # 初回は tfstate バケットが存在しないため、ローカル backend で作成してから S3 へ移行する
 printf 'terraform {\n  backend "local" {}\n}\n' > backend_override.tf
