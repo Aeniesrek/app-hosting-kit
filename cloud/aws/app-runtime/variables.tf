@@ -71,7 +71,7 @@ variable "desired_count" {
   default = 2
 }
 
-# Fargate Spot（余り物セール）を使うか。true なら1台は通常価格、残りは Spot。
+# Fargate Spot（AWS の空き容量を割引価格で使う。中断されることがある）を使うか。true なら1台は通常の Fargate、残りは Spot。
 variable "use_spot" {
   type    = bool
   default = true

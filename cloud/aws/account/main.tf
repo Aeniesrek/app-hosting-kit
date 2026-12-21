@@ -2,7 +2,7 @@
 # account：アカウント共通リソース。AWS アカウントに1回だけ、管理者が手元から apply する（約束事 1章）
 #   - GitHub OIDC プロバイダー：アカウントに1つしか作成できない。各アプリの app-base はこれを参照する
 #   - 予算アラート：料金はアカウント全体で判定されるので、ここに1つだけ置く
-#   - アプリを閉めても（app-base を destroy しても）ここは残る → 他のアプリが入館できなくなる事故を防ぐ
+#   - アプリを廃止しても（app-base を destroy しても）この層は残る → 他のアプリが GitHub Actions から AWS に認証できなくなる事故を防ぐ
 #
 #   既存の OIDC プロバイダー（電卓の bootstrap が作成）は、再作成せず import して管理を移す（README 参照）。
 #   作り直すと、その間すべてのアプリがデプロイできなくなる。
@@ -78,7 +78,7 @@ resource "aws_s3_bucket_public_access_block" "tfstate" {
 # -----------------------------------------------------------------------------
 # GitHub OIDC プロバイダー
 #   GitHub Actions が発行する OIDC トークンを信頼するための登録。アカウントに1つだけ。
-#   prevent_destroy ＝ terraform destroy で消そうとしたら止める（全アプリが入館できなくなるため）。
+#   prevent_destroy ＝ terraform destroy で消そうとしたら止める（全アプリの GitHub Actions が AWS に認証できなくなるため）。
 # -----------------------------------------------------------------------------
 resource "aws_iam_openid_connect_provider" "github" {
   url            = "https://token.actions.githubusercontent.com"
