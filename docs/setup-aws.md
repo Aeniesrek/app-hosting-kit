@@ -112,7 +112,7 @@ gh variable set APP_URL         --env aws-prod -R $R --body "$(terraform output 
 - `main` への push で、ユニットテスト → ファイルの配置 → キャッシュの無効化 → ヘッダーの検証 → E2E テスト → 失敗時ロールバック を実行する。
 - 対象アプリを切り替える際は、②と同じく必ず `init -reconfigure -backend-config="bucket=<対象アプリの tfstate バケット>"` を実行する。
 - 完全に撤去するとき：tfstate バケットを state から外し（`terraform state rm` で `aws_s3_bucket.tfstate` と、その versioning・暗号化・公開ブロックの4つ）、
-  `terraform destroy -var-file=hello.tfvars.json` を実行する。CloudFront の削除で URL は失われ、同じ URL には戻せない。
+  `terraform destroy -var-file=hello.tfvars.json` を実行する。CloudFront の削除で URL は失われ、同じ URL には戻せない。最後に tfstate バケットを空にして削除する。
 
 ## アプリの廃止
 
