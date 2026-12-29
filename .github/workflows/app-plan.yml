@@ -9,8 +9,9 @@
 #     jobs:
 #       plan:
 #         if: github.event.pull_request.head.repo.full_name == github.repository   # フォークからの PR では実行しない
-#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-plan.yml@v1
-#   GitHub Environment「<cloud>-plan」の Variables を使う。aws-plan: AWS_PLAN_ROLE_ARN / TF_STATE_BUCKET
+#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-plan.yml@v1.2
+#         secrets: inherit
+#   GitHub Environment「<cloud>-plan」の Secrets を使う。aws-plan: AWS_PLAN_ROLE_ARN / TF_STATE_BUCKET
 name: app-plan
 
 on:
@@ -54,12 +55,17 @@ jobs:
           repository: Aeniesrek/app-hosting-kit
           ref: ${{ needs.config.outputs.kit_ref }}
           path: .kit
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_PLAN_ROLE_ARN || vars.AWS_PLAN_ROLE_ARN }}
+        run: |
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
       - uses: ./.kit/.github/actions/prepare
         with:
-          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          state-bucket: ${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_PLAN_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_PLAN_ROLE_ARN || vars.AWS_PLAN_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
@@ -68,7 +74,7 @@ jobs:
       - name: Terraform plan
         shell: bash # パイプ（|）の途中で失敗しても、きちんと失敗扱いにする（pipefail）
         run: |
-          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}"
           terraform -chdir=$TF_DIR plan -lock=false -input=false -no-color \
             -var "image_tag=${{ github.event.pull_request.head.sha || github.sha }}" | tee plan.txt
           {

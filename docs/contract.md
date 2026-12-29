@@ -108,7 +108,7 @@ env:                     # アプリへ渡す追加の環境変数（秘密情�
 
 アプリのリポジトリの Settings → Environments に、クラウドごとの Environment を作成する。
 
-| Environment | Variables（例） |
+| Environment | Secrets（例。v1.1 までは Variables） |
 |---|---|
 | `aws-prod` | `AWS_ROLE_ARN`（デプロイ用 IAM ロール）・`TF_STATE_BUCKET`（tfstate バケット）。**デプロイブランチを main に限定** する |
 | `aws-plan` | `AWS_PLAN_ROLE_ARN`（読み取り専用 IAM ロール）・`TF_STATE_BUCKET`。PR の plan 用のためブランチは限定しない |
@@ -118,6 +118,7 @@ env:                     # アプリへ渡す追加の環境変数（秘密情�
 - Environment を指定したジョブの OIDC トークンは、sub クレームが `repo:<owner>/<repo>:environment:aws-prod` になる。
   クラウド側（app-base の IAM ロール）は **この Environment からのトークンのみ** を信頼する。ブランチの制限は Environment のデプロイブランチ設定で行う（手順は `docs/setup-aws.md`）。
 - 移行元クラウドの Environment（例 `aws-prod`）は、移行元のリソースを削除するまで残す。
+- アカウント ID を含む値は Secrets に登録し、呼び出し側のワークフローに `secrets: inherit` を指定する。Variables に登録すると、公開リポジトリの Actions のログに値がそのまま出る。
 - 長期のアクセスキーは使用しない。いずれのクラウドも GitHub の OIDC トークンによるフェデレーション認証とする。
 
 ---

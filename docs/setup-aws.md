@@ -57,6 +57,7 @@ rm -f terraform.tfstate terraform.tfstate.backup  # S3 への移行を確認し�
 
 GitHub Environment を指定したジョブの OIDC トークンは、sub クレームが `repo:<owner>/<repo>:environment:aws-prod` になります。
 app-base の IAM ロールはこの Environment からのトークンのみを信頼します。
+値はアカウント ID を含むため、公開リポジトリのログに出ないよう **Variables ではなく Secrets** に登録してください（v1.2 以降）。
 **aws-prod はデプロイブランチを main に限定** してください（限定しないと、任意のブランチから本番用ロールを引き受けられる）。
 
 ```bash
@@ -65,13 +66,13 @@ R=<owner>/app-hello
 gh api -X PUT repos/$R/environments/aws-prod \
   -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
 gh api -X POST repos/$R/environments/aws-prod/deployment-branch-policies -f name=main -f type=branch
-gh variable set AWS_ROLE_ARN    --env aws-prod -R $R --body "<github_deploy_role_arn>"
-gh variable set TF_STATE_BUCKET --env aws-prod -R $R --body "<tf_state_bucket>"
+gh secret set AWS_ROLE_ARN    --env aws-prod -R $R --body "<github_deploy_role_arn>"
+gh secret set TF_STATE_BUCKET --env aws-prod -R $R --body "<tf_state_bucket>"
 
 # aws-plan：PR の plan 用（読み取り専用ロール）
 gh api -X PUT repos/$R/environments/aws-plan
-gh variable set AWS_PLAN_ROLE_ARN --env aws-plan -R $R --body "<github_plan_role_arn>"
-gh variable set TF_STATE_BUCKET   --env aws-plan -R $R --body "<tf_state_bucket>"
+gh secret set AWS_PLAN_ROLE_ARN --env aws-plan -R $R --body "<github_plan_role_arn>"
+gh secret set TF_STATE_BUCKET   --env aws-plan -R $R --body "<tf_state_bucket>"
 ```
 
 ## ④ デプロイ

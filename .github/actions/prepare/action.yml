@@ -8,7 +8,7 @@ inputs:
     description: "validate（スキーマ検証のみ）/ github-env（安全チェックを含めて環境変数に展開）"
     default: github-env
   state-bucket:
-    description: tfstate の S3 バケット名（GitHub Environment の Variables の TF_STATE_BUCKET）
+    description: tfstate の S3 バケット名（GitHub Environment の Secrets の TF_STATE_BUCKET）
     default: ""
 runs:
   using: composite

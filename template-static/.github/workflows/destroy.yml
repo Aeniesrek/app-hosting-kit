@@ -14,5 +14,5 @@ permissions:
 
 jobs:
   destroy:
-    uses: Aeniesrek/app-hosting-kit/.github/workflows/app-destroy.yml@v1.1
+    uses: Aeniesrek/app-hosting-kit/.github/workflows/app-destroy.yml@v1.2
     secrets: inherit # Environment aws-prod の Secrets を使うため

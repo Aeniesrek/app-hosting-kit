@@ -15,10 +15,12 @@
 #       contents: read
 #     jobs:
 #       deploy:
-#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-deploy.yml@v1
+#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-deploy.yml@v1.2
+#         secrets: inherit         # Environment の Secrets を使うため
 #
-#   GitHub Environment「<cloud>-prod」の Variables を使う（docs/setup-aws.md）:
+#   GitHub Environment「<cloud>-prod」の Secrets を使う（docs/setup-aws.md）:
 #     aws-prod: AWS_ROLE_ARN / TF_STATE_BUCKET   ※ Environment は main ブランチに限定しておくこと
+#     アカウント ID を含むため、公開リポジトリのログに出ないよう Secrets に登録する（v1.1 以前の Variables も読める）
 #
 #   静的アプリ（app.yaml の runtime: static）は、イメージと terraform apply の代わりにファイルを S3 へ配置する。
 #     呼び出し側に secrets: inherit を指定し、aws-prod に次の値を登録する
@@ -100,14 +102,19 @@ jobs:
           repository: Aeniesrek/app-hosting-kit
           ref: ${{ needs.config.outputs.kit_ref }}
           path: .kit
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+        run: |
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
       - uses: ./.kit/.github/actions/prepare
         with:
-          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          state-bucket: ${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
 
       - name: Login to ECR
@@ -131,7 +138,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Terraform init
-        run: terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+        run: terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}"
 
       - name: Remember the current version
         id: prev
@@ -252,14 +259,19 @@ jobs:
           repository: Aeniesrek/app-hosting-kit
           ref: ${{ needs.config.outputs.kit_ref }}
           path: .kit
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+        run: |
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
       - uses: ./.kit/.github/actions/prepare
         if: env.PREVIOUS_TAG != ''
         with:
-          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          state-bucket: ${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         if: env.PREVIOUS_TAG != ''
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         if: env.PREVIOUS_TAG != ''
@@ -269,7 +281,7 @@ jobs:
       - name: Roll back to the previous version
         if: env.PREVIOUS_TAG != ''
         run: |
-          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}"
           terraform -chdir=$TF_DIR apply -auto-approve -input=false -var "image_tag=$PREVIOUS_TAG"
           echo "### ↩️ E2E テストが失敗したため、$PREVIOUS_TAG にロールバックしました" >> "$GITHUB_STEP_SUMMARY"
 

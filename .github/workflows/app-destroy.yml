@@ -10,7 +10,8 @@
 #       contents: read
 #     jobs:
 #       destroy:
-#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-destroy.yml@v1
+#         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-destroy.yml@v1.2
+#         secrets: inherit
 #   app-base 層（tfstate・ECR・DynamoDB など）は削除しない。
 #   静的アプリ（runtime: static）では S3 のファイルを全削除して公開を停止する（URL は変わらない。secrets: inherit が必要）。
 name: app-destroy
@@ -55,12 +56,17 @@ jobs:
           repository: Aeniesrek/app-hosting-kit
           ref: ${{ needs.config.outputs.kit_ref }}
           path: .kit
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
+        run: |
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
       - uses: ./.kit/.github/actions/prepare
         with:
-          state-bucket: ${{ vars.TF_STATE_BUCKET }}
+          state-bucket: ${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}
       - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN || vars.AWS_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
       - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
@@ -68,7 +74,7 @@ jobs:
           terraform_wrapper: false
       - name: Terraform destroy (app-runtime only)
         run: |
-          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
+          terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ secrets.TF_STATE_BUCKET || vars.TF_STATE_BUCKET }}"
           terraform -chdir=$TF_DIR destroy -auto-approve -input=false -lock-timeout=15m -var "image_tag=unused"
           echo "### 🧹 app-runtime を destroy しました（AWS）" >> "$GITHUB_STEP_SUMMARY"
 

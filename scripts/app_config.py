@@ -228,7 +228,7 @@ def others_names(cfg: dict, repo: str | None, reserved: dict[str, str]) -> list[
 def check_state_bucket(cfg: dict, bucket: str) -> None:
     """tfstate バケットがこのアプリのもの（<name>-tfstate-<アカウントID>）か検証する。"""
     if not bucket:
-        fail("TF_STATE_BUCKET が未設定です（GitHub Environment aws-prod の Variables に登録してください）")
+        fail("TF_STATE_BUCKET が未設定です（GitHub Environment aws-prod の Secrets に登録してください）")
     if not bucket.startswith(f"{cfg['name']}-tfstate-"):
         expected = f"{cfg['name']}-tfstate-<アカウントID>"
         fail(f"tfstate バケット {bucket} は {cfg['name']} のものではありません（{expected} であるべき）")
