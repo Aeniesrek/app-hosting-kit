@@ -8,3 +8,4 @@ breakout    Aeniesrek/app-breakout     # ブロック崩し（旧 aws-app-templa
 calculator  Aeniesrek/app-calculator   # 電卓（旧 aws-calculator から移行済み）
 game-2048   Aeniesrek/app-game-2048    # 2048 パズル（ハイスコア保存）
 sprout-toy  Aeniesrek/app-sprout-toy   # 街づくり試作ゲーム（期間限定の公開）
+dot-breaker Aeniesrek/app-dot-breaker  # ドット崩し（試作）
