@@ -1,0 +1,13 @@
+# アプリ設定（約束事 3章・12章）。サーバーを持たない静的アプリ用。
+kit_version: v1.1        # 参照する app-hosting-kit のバージョン（.github/workflows の @v1.1 と必ず揃える）
+
+name: __APP_NAME__       # アプリ名。英小文字・数字・ハイフン、2〜20文字。全アプリで一意
+cloud: aws
+runtime: static          # static＝S3 + CloudFront（HTTPS・URL 固定）／container＝ALB + ECS（既定）
+
+static:
+  dir: site              # 配信するフォルダー。直下に index.html が必要
+  headers: {}            # 全ファイルに付けるヘッダー。変更したら app-static の apply が必要
+
+schedule:
+  nightly_stop: auto     # auto・off＝停止しない（時間課金がないため）／on＝毎晩 0:00 JST に公開を停止する

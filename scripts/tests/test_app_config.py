@@ -53,6 +53,8 @@ def test_template_form_is_valid(tmp_path):
         (MINIMAL + "storage:\n  enabled: yes-please\n", "storage.enabled"),
         (MINIMAL + "storage:\n  ttl_days: -1\n", "storage.ttl_days"),
         (MINIMAL + "schedule:\n  nightly_stop: never\n", "nightly_stop"),
+        (MINIMAL + "runtime: lambda\n", "runtime"),
+        (MINIMAL + "static:\n  dir: site\n", "runtime: static のときだけ"),
         (MINIMAL + "env:\n  APP_TABLE_NAME: x\n", "app-hosting-kit が設定する変数"),
         (MINIMAL + "env:\n  PORT: 9000\n", "app-hosting-kit が設定する変数"),
         (MINIMAL + "env:\n  lower: x\n", "英大文字"),
@@ -132,3 +134,66 @@ def test_cli_exit_codes(tmp_path, capsys):
     bad.write_text("name: x\n", encoding="utf-8")
     assert app_config.main(["validate", str(bad)]) == 1
     assert "❌" in capsys.readouterr().err
+
+
+# ---- runtime: static ----
+STATIC = MINIMAL + "runtime: static\nstatic:\n  dir: site\n"
+
+
+def write_static(tmp_path: Path, text: str) -> Path:
+    (tmp_path / "site").mkdir()
+    (tmp_path / "site" / "index.html").write_text("<!DOCTYPE html>", encoding="utf-8")
+    return write(tmp_path, text)
+
+
+@pytest.mark.parametrize("value, expected", [("off", "off"), ("on", "on"), ("'off'", "off"), ("auto", "auto")])
+def test_nightly_stop_accepts_unquoted_on_off(tmp_path, value, expected):
+    # YAML 1.1 では引用符なしの on / off が真偽値になる
+    cfg = app_config.load(write(tmp_path, MINIMAL + f"schedule:\n  nightly_stop: {value}\n"))
+    assert cfg["schedule"]["nightly_stop"] == expected
+    assert app_config.base_tfvars(cfg, "me/app-hello", [], None)["nightly_destroy_enabled"] is (expected != "off")
+
+
+def test_static_base_tfvars(tmp_path):
+    text = STATIC + "  headers:\n    X-Robots-Tag: noindex\nschedule:\n  nightly_stop: on\n"
+    cfg = app_config.load(write_static(tmp_path, text))
+    assert app_config.base_tfvars(cfg, "me/app-hello", ["aws-calc"], "a@example.com") == {
+        "project": "hello",
+        "github_repo": "me/app-hello",
+        "reserved_projects": ["aws-calc"],
+        "response_headers": {"X-Robots-Tag": "noindex"},
+        "nightly_stop_enabled": True,
+    }
+
+
+def test_static_does_not_stop_by_default(tmp_path):
+    cfg = app_config.load(write_static(tmp_path, STATIC))
+    assert app_config.base_tfvars(cfg, "me/app-hello", [], None)["nightly_stop_enabled"] is False
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        (MINIMAL + "runtime: static\n", "static.dir"),
+        (STATIC.replace("dir: site", "dir: missing"), "index.html がありません"),
+        (STATIC.replace("dir: site", "dir: ../site"), "サブフォルダー"),
+        (STATIC.replace("dir: site", "dir: ."), "サブフォルダー"),
+        (STATIC + "size:\n  cpu: 256\n", "size: は runtime: static では使用できません"),
+        (STATIC + "storage:\n  enabled: true\n", "storage: は runtime: static では使用できません"),
+        (STATIC + "  headers:\n    Cache-Control: no-store\n", "app-hosting-kit が設定する"),
+        (STATIC + "  headers:\n    'Bad Name': x\n", "ヘッダー名として不正"),
+        (STATIC + "  headers:\n    X-Flag: 1\n", "文字列"),
+    ],
+)
+def test_rejects_bad_static_forms(tmp_path, text, message):
+    with pytest.raises(app_config.AppConfigError, match=message):
+        app_config.load(write_static(tmp_path, text))
+
+
+def test_site_bucket_must_match_name(tmp_path):
+    cfg = app_config.load(write_static(tmp_path, STATIC))
+    app_config.check_site_bucket(cfg, "hello-site-123456789012")
+    for bucket in ("", "breakout-site-123456789012", "hello-tfstate-123456789012"):
+        with pytest.raises(app_config.AppConfigError) as e:
+            app_config.check_site_bucket(cfg, bucket)
+        assert "123456789012" not in str(e.value)  # アカウント ID をログに出さない

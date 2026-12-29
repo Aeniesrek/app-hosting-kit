@@ -19,6 +19,11 @@
 #
 #   GitHub Environment「<cloud>-prod」の Variables を使う（docs/setup-aws.md）:
 #     aws-prod: AWS_ROLE_ARN / TF_STATE_BUCKET   ※ Environment は main ブランチに限定しておくこと
+#
+#   静的アプリ（app.yaml の runtime: static）は、イメージと terraform apply の代わりにファイルを S3 へ配置する。
+#     呼び出し側に secrets: inherit を指定し、aws-prod に次の値を登録する
+#       Secrets  : AWS_ROLE_ARN / SITE_BUCKET（アカウント ID を含むため、公開リポジトリのログに出ないよう Secrets にする）
+#       Variables: DISTRIBUTION_ID / APP_URL
 name: app-deploy
 
 on:
@@ -30,7 +35,7 @@ on:
     outputs:
       app_url:
         description: デプロイしたアプリの URL
-        value: ${{ jobs.aws-deploy.outputs.app_url }}
+        value: ${{ jobs.aws-deploy.outputs.app_url || jobs.aws-static-deploy.outputs.app_url }}
 
 env:
   AWS_REGION: ap-northeast-1
@@ -43,6 +48,7 @@ jobs:
     outputs:
       cloud: ${{ steps.cloud.outputs.cloud }}
       kit_ref: ${{ steps.kit.outputs.ref }}
+      runtime: ${{ steps.runtime.outputs.runtime }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read kit version
@@ -59,6 +65,11 @@ jobs:
       - name: Read target cloud
         id: cloud
         run: echo "cloud=$(awk '/^cloud:/ {print $2}' app.yaml | tr -d "\"'")" >> "$GITHUB_OUTPUT"
+      - name: Read runtime type
+        id: runtime
+        run: |
+          runtime=$(awk '/^runtime:/ {print $2}' app.yaml | tr -d "\"'")
+          echo "runtime=${runtime:-container}" >> "$GITHUB_OUTPUT"
 
   unit-test:
     runs-on: ubuntu-latest
@@ -76,7 +87,7 @@ jobs:
   # ------------------------------------------------------------------ AWS
   aws-deploy:
     needs: [config, unit-test]
-    if: needs.config.outputs.cloud == 'aws'
+    if: needs.config.outputs.cloud == 'aws' && needs.config.outputs.runtime == 'container'
     runs-on: ubuntu-latest
     environment: aws-prod
     outputs:
@@ -140,10 +151,66 @@ jobs:
           echo "app_url=$url" >> "$GITHUB_OUTPUT"
           echo "### 🚀 デプロイ完了（AWS・app-hosting-kit ${{ needs.config.outputs.kit_ref }}）: $url" >> "$GITHUB_STEP_SUMMARY"
 
-  # E2E テスト（クラウド共通）
-  e2e-test:
-    needs: [aws-deploy]
+  # 静的アプリ：ファイルを S3 に配置し、CloudFront のキャッシュを無効化する
+  aws-static-deploy:
+    needs: [config, unit-test]
+    if: needs.config.outputs.cloud == 'aws' && needs.config.outputs.runtime == 'static'
     runs-on: ubuntu-latest
+    environment: aws-prod
+    outputs:
+      app_url: ${{ steps.out.outputs.app_url }}
+      previous_version: ${{ steps.prev.outputs.previous_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ needs.config.outputs.kit_ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        with:
+          mode: validate
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then echo "::error::Environment aws-prod の Secret AWS_ROLE_ARN が未設定です"; exit 1; fi
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Remember the current version
+        id: prev
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          prev=$(python .kit/scripts/static_site.py version app.yaml)
+          if [ "$prev" = "${{ github.sha }}" ]; then prev=""; fi
+          echo "previous_version=$prev" >> "$GITHUB_OUTPUT"
+          echo "デプロイ前のバージョン: ${prev:-（なし）}"
+      - name: Upload files
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: python .kit/scripts/static_site.py deploy app.yaml --version ${{ github.sha }}
+      - name: Output URL
+        id: out
+        run: |
+          echo "app_url=${{ vars.APP_URL }}" >> "$GITHUB_OUTPUT"
+          echo "### 🚀 デプロイ完了（AWS・静的配信・app-hosting-kit ${{ needs.config.outputs.kit_ref }}）: ${{ vars.APP_URL }}" >> "$GITHUB_STEP_SUMMARY"
+
+  # E2E テスト（クラウド・runtime 共通）
+  e2e-test:
+    needs: [aws-deploy, aws-static-deploy]
+    # 2つのデプロイジョブは片方だけ実行される（もう片方は skipped）
+    if: ${{ !cancelled() && (needs.aws-deploy.result == 'success' || needs.aws-static-deploy.result == 'success') }}
+    runs-on: ubuntu-latest
+    env:
+      APP_URL: ${{ needs.aws-deploy.outputs.app_url || needs.aws-static-deploy.outputs.app_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -155,13 +222,13 @@ jobs:
       - name: Wait until the app responds
         run: |
           for i in $(seq 1 30); do
-            curl -fsS "${{ needs.aws-deploy.outputs.app_url }}/health" && exit 0
+            curl -fsS "$APP_URL/health" && exit 0
             sleep 10
           done
           echo "アプリが応答しません" && exit 1
       - name: E2E test
         env:
-          BASE_URL: ${{ needs.aws-deploy.outputs.app_url }}
+          BASE_URL: ${{ env.APP_URL }}
         run: pytest tests/e2e -v
 
   aws-rollback:
@@ -205,3 +272,41 @@ jobs:
           terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           terraform -chdir=$TF_DIR apply -auto-approve -input=false -var "image_tag=$PREVIOUS_TAG"
           echo "### ↩️ E2E テストが失敗したため、$PREVIOUS_TAG にロールバックしました" >> "$GITHUB_STEP_SUMMARY"
+
+  aws-static-rollback:
+    needs: [config, aws-static-deploy, e2e-test]
+    if: failure() && needs.aws-static-deploy.result == 'success' && needs.e2e-test.result == 'failure' && needs.aws-static-deploy.outputs.previous_version != ''
+    runs-on: ubuntu-latest
+    environment: aws-prod
+    env:
+      PREVIOUS_VERSION: ${{ needs.aws-static-deploy.outputs.previous_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.aws-static-deploy.outputs.previous_version }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ needs.config.outputs.kit_ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        with:
+          mode: validate
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then echo "::error::Environment aws-prod の Secret AWS_ROLE_ARN が未設定です"; exit 1; fi
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Roll back to the previous version
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          python .kit/scripts/static_site.py deploy app.yaml --version "$PREVIOUS_VERSION"
+          echo "### ↩️ E2E テストが失敗したため、$PREVIOUS_VERSION にロールバックしました" >> "$GITHUB_STEP_SUMMARY"

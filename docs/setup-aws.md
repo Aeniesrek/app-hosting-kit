@@ -80,6 +80,40 @@ gh variable set TF_STATE_BUCKET   --env aws-plan -R $R --body "<tf_state_bucket>
 ユニットテスト → 安全チェック → イメージ push・terraform apply → E2E テスト → 失敗時ロールバック を実行します。
 毎晩 0:00 JST に CodeBuild（`<name>-nightly-destroy`）が app-runtime を destroy します。DynamoDB のデータは残ります。
 
+## 静的アプリ（`runtime: static`）の場合
+
+②〜④の代わりに次の手順で行う。①（account）は共通。`app-base`・`app-runtime` と Environment `aws-plan` は使わない。
+
+```bash
+scripts/new-app.sh --static hello      # ../app-hello を生成。reserved-names.txt にも追加する
+cd ../app-hello
+gh repo create <owner>/app-hello --public --source . --push
+
+# 入力変数を app.yaml から生成する。github_repo_immutable は②と同じ方法で確認して追記する
+python ../app-hosting-kit/scripts/app_config.py base-tfvars app.yaml \
+  --repo <owner>/app-hello > ../app-hosting-kit/cloud/aws/app-static/hello.tfvars.json
+
+cd ../app-hosting-kit/cloud/aws/app-static
+# 初回は②と同じく、ローカル backend で apply してから S3 へ移行する（backend_override.tf → apply → init -migrate-state）
+AWS_PROFILE=<profile> terraform plan  -var-file=hello.tfvars.json
+AWS_PROFILE=<profile> terraform apply -var-file=hello.tfvars.json
+
+R=<owner>/app-hello
+gh api -X PUT repos/$R/environments/aws-prod \
+  -F "deployment_branch_policy[protected_branches]=false" -F "deployment_branch_policy[custom_branch_policies]=true"
+gh api -X POST repos/$R/environments/aws-prod/deployment-branch-policies -f name=main -f type=branch
+# アカウント ID を含む値は Secrets、それ以外は Variables に登録する
+terraform output -raw github_deploy_role_arn | gh secret set AWS_ROLE_ARN --env aws-prod -R $R
+terraform output -raw site_bucket            | gh secret set SITE_BUCKET  --env aws-prod -R $R
+gh variable set DISTRIBUTION_ID --env aws-prod -R $R --body "$(terraform output -raw distribution_id)"
+gh variable set APP_URL         --env aws-prod -R $R --body "$(terraform output -raw app_url)"
+```
+
+- `main` への push で、ユニットテスト → ファイルの配置 → キャッシュの無効化 → ヘッダーの検証 → E2E テスト → 失敗時ロールバック を実行する。
+- 対象アプリを切り替える際は、②と同じく必ず `init -reconfigure -backend-config="bucket=<対象アプリの tfstate バケット>"` を実行する。
+- 完全に撤去するとき：tfstate バケットを state から外し（`terraform state rm` で `aws_s3_bucket.tfstate` と、その versioning・暗号化・公開ブロックの4つ）、
+  `terraform destroy -var-file=hello.tfvars.json` を実行する。CloudFront の削除で URL は失われ、同じ URL には戻せない。
+
 ## アプリの廃止
 
 1. Actions → Destroy (prod) で app-runtime を destroy する

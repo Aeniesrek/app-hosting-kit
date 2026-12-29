@@ -23,7 +23,7 @@ jobs:
         run: terraform fmt -check -recursive cloud
       - name: Validate & test（Terraform test：モックプロバイダーで validation を検証）
         run: |
-          for dir in cloud/aws/account cloud/aws/app-base cloud/aws/app-runtime; do
+          for dir in cloud/aws/account cloud/aws/app-base cloud/aws/app-runtime cloud/aws/app-static; do
             echo "::group::$dir"
             terraform -chdir=$dir init -backend=false -input=false
             terraform -chdir=$dir validate
@@ -45,6 +45,7 @@ jobs:
         run: |
           ruff check .
           ruff check template
+          ruff check template-static
       - name: Unit test（app_config.py・ストレージアダプター）
         run: pytest
       - name: Template test（アダプターは本リポジトリのものを使用）
@@ -54,4 +55,7 @@ jobs:
         run: |
           bash scripts/new-app.sh ci-sample /tmp/app-ci-sample
           python scripts/app_config.py validate /tmp/app-ci-sample/app.yaml --repo example/app-ci-sample
+          bash scripts/new-app.sh --static ci-static /tmp/app-ci-static
+          python scripts/app_config.py validate /tmp/app-ci-static/app.yaml --repo example/app-ci-static
+          (cd /tmp/app-ci-static && pytest)
           if bash scripts/new-app.sh breakout /tmp/should-not-exist; then echo "使用済みの名前で作れてしまった"; exit 1; fi

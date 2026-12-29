@@ -12,6 +12,7 @@
 #       destroy:
 #         uses: Aeniesrek/app-hosting-kit/.github/workflows/app-destroy.yml@v1
 #   app-base 層（tfstate・ECR・DynamoDB など）は削除しない。
+#   静的アプリ（runtime: static）では S3 のファイルを全削除して公開を停止する（URL は変わらない。secrets: inherit が必要）。
 name: app-destroy
 
 on:
@@ -27,6 +28,7 @@ jobs:
     outputs:
       cloud: ${{ steps.cloud.outputs.cloud }}
       kit_ref: ${{ steps.kit.outputs.ref }}
+      runtime: ${{ steps.runtime.outputs.runtime }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read kit version
@@ -35,10 +37,15 @@ jobs:
       - name: Read target cloud
         id: cloud
         run: echo "cloud=$(awk '/^cloud:/ {print $2}' app.yaml | tr -d "\"'")" >> "$GITHUB_OUTPUT"
+      - name: Read runtime type
+        id: runtime
+        run: |
+          runtime=$(awk '/^runtime:/ {print $2}' app.yaml | tr -d "\"'")
+          echo "runtime=${runtime:-container}" >> "$GITHUB_OUTPUT"
 
   aws-destroy:
     needs: config
-    if: needs.config.outputs.cloud == 'aws'
+    if: needs.config.outputs.cloud == 'aws' && needs.config.outputs.runtime == 'container'
     runs-on: ubuntu-latest
     environment: aws-prod
     steps:
@@ -64,3 +71,37 @@ jobs:
           terraform -chdir=$TF_DIR init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
           terraform -chdir=$TF_DIR destroy -auto-approve -input=false -lock-timeout=15m -var "image_tag=unused"
           echo "### 🧹 app-runtime を destroy しました（AWS）" >> "$GITHUB_STEP_SUMMARY"
+
+  aws-static-stop:
+    needs: config
+    if: needs.config.outputs.cloud == 'aws' && needs.config.outputs.runtime == 'static'
+    runs-on: ubuntu-latest
+    environment: aws-prod
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Aeniesrek/app-hosting-kit
+          ref: ${{ needs.config.outputs.kit_ref }}
+          path: .kit
+      - uses: ./.kit/.github/actions/prepare
+        with:
+          mode: validate
+      - name: Mask the AWS account ID
+        env:
+          ROLE: ${{ secrets.AWS_ROLE_ARN }}
+        run: |
+          if [ -z "$ROLE" ]; then echo "::error::Environment aws-prod の Secret AWS_ROLE_ARN が未設定です"; exit 1; fi
+          echo "::add-mask::$(cut -d: -f5 <<< "$ROLE")"
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - name: Remove files
+        env:
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          DISTRIBUTION_ID: ${{ vars.DISTRIBUTION_ID }}
+          APP_URL: ${{ vars.APP_URL }}
+        run: |
+          python .kit/scripts/static_site.py stop app.yaml
+          echo "### 🧹 公開を停止しました（再開は Deploy (prod)。URL は変わりません）" >> "$GITHUB_STEP_SUMMARY"

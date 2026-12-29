@@ -7,10 +7,10 @@ filterwarnings = ["ignore::DeprecationWarning:botocore.*"]
 [tool.ruff]
 line-length = 130
 target-version = "py312"
-extend-exclude = ["template"]
+extend-exclude = ["template", "template-static"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["hosting_kit", "app_config"]
+known-first-party = ["hosting_kit", "app_config", "static_site"]

@@ -26,6 +26,7 @@ jobs:
     outputs:
       cloud: ${{ steps.cloud.outputs.cloud }}
       kit_ref: ${{ steps.kit.outputs.ref }}
+      runtime: ${{ steps.runtime.outputs.runtime }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read kit version
@@ -34,10 +35,16 @@ jobs:
       - name: Read target cloud
         id: cloud
         run: echo "cloud=$(awk '/^cloud:/ {print $2}' app.yaml | tr -d "\"'")" >> "$GITHUB_OUTPUT"
+      - name: Read runtime type
+        id: runtime
+        run: |
+          runtime=$(awk '/^runtime:/ {print $2}' app.yaml | tr -d "\"'")
+          echo "runtime=${runtime:-container}" >> "$GITHUB_OUTPUT"
 
   aws-plan:
     needs: config
-    if: needs.config.outputs.cloud == 'aws'
+    # 静的アプリ（runtime: static）のデプロイは Terraform を実行しないため、対象外
+    if: needs.config.outputs.cloud == 'aws' && needs.config.outputs.runtime == 'container'
     runs-on: ubuntu-latest
     environment: aws-plan
     steps:

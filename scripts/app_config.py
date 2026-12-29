@@ -8,7 +8,7 @@
   validate    … app.yaml のスキーマを検証する（必須項目の欠落・未定義の項目・不正な値をエラーにする）
   github-env  … GitHub Actions 用の KEY=VALUE を出力する（--output $GITHUB_ENV で追記）。
                 あわせて安全チェック（tfstate バケットの取り違え・kit バージョンの不一致）を行う
-  base-tfvars … cloud/<cloud>/app-base 用の tfvars（JSON）を出力する（手元での apply に使う）
+  base-tfvars … cloud/<cloud>/app-base（runtime: static なら app-static）用の tfvars（JSON）を出力する（手元での apply に使う）
 
 検証に失敗した場合は理由を標準エラーに出力し、終了コード 1 を返す。GitHub Actions 上では ::error:: 注釈も出力する。
 """
@@ -37,16 +37,24 @@ FARGATE_CPU = {256, 512, 1024, 2048, 4096}
 RESERVED_ENV_PREFIXES = ("APP_", "AWS_", "AZURE_", "GOOGLE_")
 RESERVED_ENV_KEYS = {"PORT"}
 
-TOP_KEYS = {"kit_version", "name", "cloud", "size", "storage", "schedule", "env"}
+HEADER_RE = re.compile(r"^[A-Za-z][A-Za-z0-9-]*$")
+RUNTIMES = ("container", "static")  # container＝ALB + ECS（既定）／static＝S3 + CloudFront
+CONTAINER_ONLY_KEYS = ("size", "storage", "env")  # サーバーを持たない runtime: static では指定不可
+# 静的配信で kit 側が設定するヘッダー（static.headers では指定不可）
+RESERVED_HEADERS = {"cache-control", "content-type", "strict-transport-security", "x-content-type-options"}
+
+TOP_KEYS = {"kit_version", "name", "cloud", "runtime", "size", "storage", "schedule", "env", "static"}
 SIZE_KEYS = {"cpu", "memory", "count"}
 STORAGE_KEYS = {"enabled", "ttl_days"}
 SCHEDULE_KEYS = {"nightly_stop"}
+STATIC_KEYS = {"dir", "headers"}
 
 DEFAULTS = {
     "size": {"cpu": 256, "memory": 512, "count": 1},
     "storage": {"enabled": True, "ttl_days": 30},
     "schedule": {"nightly_stop": "auto"},
     "env": {},
+    "static": {"dir": None, "headers": {}},
 }
 
 
@@ -75,6 +83,31 @@ def _int(value, where: str, minimum: int = 0) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
         fail(f"{where} は {minimum} 以上の整数を指定してください（現在値: {value!r}）")
     return value
+
+
+def _static(raw: dict, app_root: Path) -> dict:
+    """static:（runtime: static の設定）を検証する。"""
+    static = _section(raw, "static", STATIC_KEYS)
+    directory = static["dir"]
+    if not isinstance(directory, str) or not directory:
+        fail("static.dir（配信するフォルダー。例 site）は runtime: static では必須です")
+    target = (app_root / directory).resolve()
+    if target == app_root.resolve() or app_root.resolve() not in target.parents:
+        fail(f"static.dir: {directory} はリポジトリ内のサブフォルダーを指定してください")
+    if not (target / "index.html").is_file():
+        fail(f"static.dir: {directory} に index.html がありません")
+
+    headers = static["headers"] or {}
+    if not isinstance(headers, dict):
+        fail("static.headers はマッピング（ヘッダー名: 値）で記述してください")
+    for k, v in headers.items():
+        if not HEADER_RE.match(str(k)):
+            fail(f"static.headers の名前 {k!r} はヘッダー名として不正です")
+        if str(k).lower() in RESERVED_HEADERS:
+            fail(f"static.headers の {k} は app-hosting-kit が設定するため指定できません")
+        if not isinstance(v, str) or not v or "\n" in v:
+            fail(f"static.headers の {k} には1行の文字列を指定してください")
+    return {"dir": directory, "headers": {str(k): v for k, v in headers.items()}}
 
 
 def load(path: str | Path) -> dict:
@@ -114,6 +147,16 @@ def load(path: str | Path) -> dict:
         usable = ", ".join(sorted(SUPPORTED_CLOUDS))
         fail(f"cloud: {cloud} は app-hosting-kit {kit_version} では未対応です（対応: {usable}）")
 
+    runtime = raw.get("runtime", "container")
+    if runtime not in RUNTIMES:
+        fail(f"runtime: {runtime!r} は {' / '.join(RUNTIMES)} のいずれかを指定してください")
+    if runtime == "static":
+        for key in CONTAINER_ONLY_KEYS:
+            if key in raw:
+                fail(f"{key}: は runtime: static では使用できません（サーバーがないため）")
+    elif "static" in raw:
+        fail("static: は runtime: static のときだけ指定できます")
+
     size = _section(raw, "size", SIZE_KEYS)
     cpu = _int(size["cpu"], "size.cpu", 1)
     memory = _int(size["memory"], "size.memory", 1)
@@ -128,8 +171,10 @@ def load(path: str | Path) -> dict:
 
     schedule = _section(raw, "schedule", SCHEDULE_KEYS)
     nightly_stop = schedule["nightly_stop"]
-    if nightly_stop not in ("auto", "off"):
-        fail("schedule.nightly_stop は auto または off を指定してください")
+    if isinstance(nightly_stop, bool):  # YAML 1.1 では引用符なしの on / off が真偽値になる
+        nightly_stop = "on" if nightly_stop else "off"
+    if nightly_stop not in ("auto", "on", "off"):
+        fail("schedule.nightly_stop は auto / on / off のいずれかを指定してください")
 
     env = raw.get("env") or {}
     if not isinstance(env, dict):
@@ -149,6 +194,8 @@ def load(path: str | Path) -> dict:
         "kit_version": kit_version,
         "name": name,
         "cloud": cloud,
+        "runtime": runtime,
+        "static": _static(raw, p.resolve().parent) if runtime == "static" else None,
         "size": {"cpu": cpu, "memory": memory, "count": count},
         "storage": {"enabled": storage["enabled"], "ttl_days": ttl_days},
         "schedule": {"nightly_stop": nightly_stop},
@@ -185,6 +232,14 @@ def check_state_bucket(cfg: dict, bucket: str) -> None:
     if not bucket.startswith(f"{cfg['name']}-tfstate-"):
         expected = f"{cfg['name']}-tfstate-<アカウントID>"
         fail(f"tfstate バケット {bucket} は {cfg['name']} のものではありません（{expected} であるべき）")
+
+
+def check_site_bucket(cfg: dict, bucket: str) -> None:
+    """配信用バケットがこのアプリのもの（<name>-site-<アカウントID>）か検証する。バケット名はログに出さない。"""
+    if not bucket:
+        fail("SITE_BUCKET が未設定です（GitHub Environment aws-prod の Secrets に登録してください）")
+    if not bucket.startswith(f"{cfg['name']}-site-"):
+        fail(f"SITE_BUCKET が {cfg['name']} のものではありません（{cfg['name']}-site-<アカウントID> であるべき）")
 
 
 KIT_USES_RE = re.compile(r"uses:\s*[\w.-]+/app-hosting-kit/\.github/workflows/[\w.-]+@([^\s#]+)")
@@ -225,13 +280,22 @@ def github_env(cfg: dict, others: list[str]) -> list[str]:
 
 
 def base_tfvars(cfg: dict, repo: str, others: list[str], alert_email: str | None) -> dict:
-    """cloud/aws/app-base の入力変数。"""
+    """cloud/aws/app-base（runtime: static なら cloud/aws/app-static）の入力変数。"""
+    if cfg["runtime"] == "static":
+        # 時間課金のリソースがないため、auto は「停止しない」
+        return {
+            "project": cfg["name"],
+            "github_repo": repo,
+            "reserved_projects": others,
+            "response_headers": cfg["static"]["headers"],
+            "nightly_stop_enabled": cfg["schedule"]["nightly_stop"] == "on",
+        }
     out = {
         "project": cfg["name"],
         "github_repo": repo,
         "reserved_projects": others,
         "storage_enabled": cfg["storage"]["enabled"],
-        "nightly_destroy_enabled": cfg["schedule"]["nightly_stop"] == "auto",
+        "nightly_destroy_enabled": cfg["schedule"]["nightly_stop"] != "off",
     }
     if alert_email:
         out["alert_email"] = alert_email
@@ -256,10 +320,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "validate":
             others_names(cfg, args.repo, reserved)
             check_workflow_refs(cfg, wf_dir)
-            print(f"✅ app.yaml OK: name={cfg['name']} cloud={cfg['cloud']} kit={cfg['kit_version']}", file=sys.stderr)
+            print(
+                f"✅ app.yaml OK: name={cfg['name']} cloud={cfg['cloud']} runtime={cfg['runtime']} kit={cfg['kit_version']}",
+                file=sys.stderr,
+            )
         elif args.command == "github-env":
             if not args.repo:
                 fail("--repo（owner/name）が必要です")
+            if cfg["runtime"] == "static":
+                fail("github-env は runtime: container 用です（runtime: static は scripts/static_site.py を使う）")
             others = others_names(cfg, args.repo, reserved)
             check_state_bucket(cfg, args.state_bucket)
             check_workflow_refs(cfg, wf_dir)

@@ -31,7 +31,8 @@ app-hosting-kit/
 │   ├─ aws/
 │   │   ├─ account/            … アカウント共通リソース（アカウントに1回）：GitHub OIDC プロバイダー・予算アラート
 │   │   ├─ app-base/           … アプリ別の永続リソース（destroy しない）：DynamoDB・ECR・tfstate・CloudWatch Logs・IAM ロール
-│   │   └─ app-runtime/        … アプリ別の実行環境（夜間 destroy）：VPC・ALB・ECS
+│   │   ├─ app-runtime/        … アプリ別の実行環境（夜間 destroy）：VPC・ALB・ECS
+│   │   └─ app-static/         … 静的アプリ用の永続リソース（12章。app-base・app-runtime の代わり）：S3・CloudFront
 │   ├─ azure/                  … 同じ3層（手順5で追加）
 │   └─ gcp/                    … 同じ3層（手順6で追加）
 ├─ adapters/python/            … ストレージアダプター（pip でインストール。クラウドごとの実装を含む）
@@ -93,12 +94,13 @@ storage:                 # データストア
 
 schedule:
   nightly_stop: auto     # auto＝クラウドごとの既定（AWS は毎晩 0:00 JST に destroy／Azure・GCP はゼロスケールのため不要）
-                         # off＝夜間 destroy しない（課金が継続する）
+                         # off＝夜間 destroy しない（課金が継続する）／on＝auto と同じ（静的アプリでは意味が異なる。12章）
 
 env:                     # アプリへ渡す追加の環境変数（秘密情報は書かない）
   LOG_LEVEL: INFO
 ```
 
+- サーバーを持たないアプリは `runtime: static` を指定する（v1.1 で追加。12章）。省略時は `container`（上記の構成）。
 - 記述するのは **アプリ側の要件のみ**。IAM ロールの ARN や tfstate バケット名などのクラウド固有の値は書かない（→ 4章）。
 - 項目を追加する場合は app-hosting-kit のバージョンを上げる。未定義の項目は `app_config.py` がエラーにする（記述ミスの検出）。
 
@@ -231,3 +233,40 @@ store.ping()                                 # 接続確認（/health では使�
 | 4 | 電卓を `app-calculator` として作り直す（`app.yaml`＋アプリケーションコードのみ）。旧 `aws-calculator` は移行完了後に GitHub でアーカイブする | 電卓の夜間 destroy（`aws-calc-nightly-destroy`）も新構成に置き換える |
 | 5 | Azure 用の3層とアダプター実装を追加し、ブロック崩しの `cloud:` を `azure` に変更して移行する | 目標②。事前に料金を確認する |
 | 6 | GCP 用も同様に追加する | 後日 |
+
+## 12. 静的アプリ（`runtime: static`。v1.1 で追加）
+
+HTML / CSS / JavaScript だけで動き、サーバーもデータストアも使わないアプリ用の構成。S3（非公開）+ CloudFront で配信する。
+
+```yaml
+kit_version: v1.1
+name: shogi
+cloud: aws
+runtime: static
+
+static:
+  dir: app/static        # 配信するフォルダー（リポジトリ内のサブフォルダー。直下に index.html が必要）
+  headers:               # 全ファイルに付けるレスポンスヘッダー（任意）
+    X-Robots-Tag: noindex
+
+schedule:
+  nightly_stop: auto     # auto・off＝停止しない／on＝毎晩 0:00 JST に公開を停止する
+```
+
+| 項目 | container（既定） | static |
+|---|---|---|
+| 配信 | ALB + ECS Fargate | S3 + CloudFront |
+| URL | `http://…elb.amazonaws.com`。destroy のたびに変わる | `https://….cloudfront.net`。変わらない |
+| 課金 | 時間課金（稼働中は常に発生） | 配信量・リクエスト数・保存量のみ。使われなければほぼ発生しない |
+| 夜間停止 | 既定で destroy する | 既定で停止しない |
+| Terraform | `app-base`（手元）+ `app-runtime`（GitHub Actions） | `app-static`（手元）のみ |
+| GitHub Actions の権限 | VPC・ALB・ECS の作成・削除など | ファイルの配置・削除とキャッシュの無効化のみ |
+
+- `size`・`storage`・`env` は指定できない（エラーになる）。
+- 5章の要件のうち適用されるのは A2 と A5 のみ。`/health` は、デプロイ時に kit がバージョン入りのファイルとして配置する。
+- `static.headers` は CloudFront の設定のため、変更したら `app-static` を apply し直す。apply 漏れはデプロイ時の検証でエラーになる。
+- すべてのファイルを `Cache-Control: no-cache` で配信する（ブラウザは毎回更新の有無を確認する）。
+- `nightly_stop: on` は、入口の `index.html` と `health` を削除して URL を開けなくする。再開は Deploy (prod)。他のファイルは残る。
+- 公開をすぐに止めるときは Destroy (prod)。S3 の全ファイルを削除する。URL は変わらない。
+- 配信量には上限がない。想定外のアクセスが続いた場合は課金が増えるため、予算アラート（account 層）で検知する。
+- アカウント ID を含む値（IAM ロールの ARN・バケット名）は、公開リポジトリのログに出ないよう Environment の **Secrets** に登録する。

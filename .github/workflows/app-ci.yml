@@ -34,6 +34,8 @@ jobs:
 
   app-config:
     runs-on: ubuntu-latest
+    outputs:
+      runtime: ${{ steps.runtime.outputs.runtime }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Read kit version
@@ -47,8 +49,15 @@ jobs:
       - uses: ./.kit/.github/actions/prepare
         with:
           mode: validate
+      - name: Read runtime type
+        id: runtime
+        run: |
+          runtime=$(awk '/^runtime:/ {print $2}' app.yaml | tr -d "\"'")
+          echo "runtime=${runtime:-container}" >> "$GITHUB_OUTPUT"
 
   docker-build:
+    needs: app-config
+    if: needs.app-config.outputs.runtime == 'container' # 静的アプリは Dockerfile を持たない
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# template/ から新しいアプリのリポジトリを生成する（約束事 D7）。
-#   使い方: scripts/new-app.sh <name> [出力先]
+# template/（--static なら template-static/）から新しいアプリのリポジトリを生成する（約束事 D7）。
+#   使い方: scripts/new-app.sh [--static] <name> [出力先]
+#     --static サーバーを持たない静的アプリ（S3 + CloudFront・HTTPS・URL 固定）
 #     <name>  アプリ名（英小文字で始まる2〜20文字。英小文字・数字・ハイフン）
 #     出力先   既定は本リポジトリと同じ階層の app-<name>/
 #   GitHub の「Use this template」はリポジトリ全体をコピーするため使用しない。
@@ -8,6 +9,13 @@
 set -euo pipefail
 
 KIT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+template="template"
+base="app-base"
+if [ "${1:-}" = "--static" ]; then
+  template="template-static"
+  base="app-static"
+  shift
+fi
 name="${1:-}"
 dest="${2:-$(dirname "$KIT_ROOT")/app-${name}}"
 
@@ -24,7 +32,7 @@ fi
 
 mkdir -p "$dest"
 # キャッシュ類はコピーしない
-tar -C "$KIT_ROOT/template" \
+tar -C "$KIT_ROOT/$template" \
   --exclude='__pycache__' --exclude='.pytest_cache' --exclude='.ruff_cache' --exclude='.venv' \
   -cf - . | tar -C "$dest" -xf -
 
@@ -45,7 +53,7 @@ cat <<EOF
        ${name}  <GitHubのowner>/app-${name}
   2. GitHub リポジトリを作成して develop を push する
        gh repo create <owner>/app-${name} --public --source "$dest" --push
-  3. cloud/aws/app-base を手元で apply する（管理者権限が必要）
-  4. GitHub Environments（aws-prod / aws-plan）を作成して Variables を登録する
+  3. cloud/aws/${base} を手元で apply する（管理者権限が必要）
+  4. GitHub Environments を作成して Variables・Secrets を登録する
   5. develop を main にマージするとデプロイされる（課金が発生する）
 EOF

@@ -1,0 +1,18 @@
+# 公開の停止（S3 のファイルを全削除する）。URL は変わらない。再開は Deploy (prod)。
+name: Destroy (prod)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: prod-infra
+  cancel-in-progress: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  destroy:
+    uses: Aeniesrek/app-hosting-kit/.github/workflows/app-destroy.yml@v1.1
+    secrets: inherit # Environment aws-prod の Secrets を使うため
